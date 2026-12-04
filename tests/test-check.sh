@@ -439,6 +439,49 @@ run INPUT_MODE=rest FAKE_CURL_CODES=404 FAKE_CURL_PROBE_CODE=200 FAKE_CURL_PROBE
 check 'rest: a probe that prints 200 then fails is not confirmation' exit_is 1
 check 'rest: ... and writes no verdict' output_lacks_visible
 
+# The TLS floor: 1.3 unless the caller names 1.2 for an older server.
+run INPUT_MODE=rest FAKE_CURL_BODY="$rest_body"
+check 'tls: the default floor is TLS 1.3' log_has '--proto =https --tlsv1.3 '
+check 'tls: ... and TLS 1.2 is not offered' log_lacks '--tlsv1.2'
+
+run INPUT_MODE=rest INPUT_TLS_MIN_VERSION=1.2 FAKE_CURL_BODY="$rest_body"
+check 'tls: a caller may lower the floor to TLS 1.2' log_has '--proto =https --tlsv1.2 '
+check 'tls: ... and the change is still visible' output_has 'visible=true'
+
+run INPUT_MODE=rest INPUT_TLS_MIN_VERSION=1.2 FAKE_CURL_CODES=404
+every_curl_has_floor() {
+  [ "$(grep -c '^curl ' "$tmp/log")" -eq "$(grep -c -- '--tlsv1.2 ' "$tmp/log")" ]
+}
+check 'tls: the floor applies to the version probe as well' every_curl_has_floor
+
+for bad_floor in 1.1 1.0 1.4 3 tls1.3 '1.3 --insecure'; do
+  run INPUT_MODE=rest INPUT_TLS_MIN_VERSION="$bad_floor" FAKE_CURL_BODY="$rest_body"
+  check "tls: floor '$bad_floor' is refused" exit_is 1
+  check "tls: ... '$bad_floor' before any request is made" never_called curl
+done
+
+# curl exits 35 when the handshake fails, as it does against a server
+# that stops at TLS 1.2. The message must name the way out.
+hint="needs tls-min-version '1.2'"
+run INPUT_MODE=rest FAKE_CURL_CODES=200 FAKE_CURL_RCS=35 FAKE_CURL_BODY="$rest_body"
+check 'tls: a failed handshake fails the step' exit_is 1
+check 'tls: ... and points at tls-min-version' out_has "$hint"
+check 'tls: ... and writes no verdict' output_lacks_visible
+
+run INPUT_MODE=rest INPUT_TLS_MIN_VERSION=1.2 FAKE_CURL_CODES=200 FAKE_CURL_RCS=35 \
+  FAKE_CURL_BODY="$rest_body"
+check 'tls: no hint when the floor is already TLS 1.2' out_lacks "$hint"
+
+run INPUT_MODE=rest FAKE_CURL_CODES=000
+check 'tls: no hint for a server that is simply unreachable' out_lacks "$hint"
+
+# curl exits 4 when it was built without TLS 1.3, as stock macOS curl is.
+run INPUT_MODE=rest FAKE_CURL_CODES=200 FAKE_CURL_RCS=4 FAKE_CURL_BODY="$rest_body"
+check 'tls: a curl without TLS 1.3 fails the step' exit_is 1
+check 'tls: ... and says the floor can be lowered' \
+  out_has "tls-min-version '1.2' lowers the floor"
+check 'tls: ... and writes no verdict' output_lacks_visible
+
 # Copilot review finding: a 200 at the probe path proves nothing by itself.
 run INPUT_MODE=rest FAKE_CURL_CODES=404 FAKE_CURL_PROBE_BODY='<html>Sign in</html>'
 check 'rest: an HTML 200 from the probe path fails' exit_is 1
