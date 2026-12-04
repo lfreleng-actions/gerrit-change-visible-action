@@ -67,6 +67,13 @@ inputs:
       (mode 'rest')
     required: false
     default: ""
+  tls-min-version:
+    description: >-
+      Lowest TLS version to accept from the Gerrit server: '1.3' or
+      '1.2' (mode 'rest'). Set '1.2' only for a server that cannot
+      negotiate TLS 1.3.
+    required: false
+    default: "1.3"
   fail-if-not-visible:
     description: >-
       Fail the step when the change is not visible: 'true' or 'false'
@@ -105,6 +112,7 @@ runs:
         INPUT_KEY: ${{ inputs.key }}
         INPUT_KNOWN_HOSTS: ${{ inputs.known_hosts }}
         INPUT_GERRIT_URL: ${{ inputs.gerrit-url }}
+        INPUT_TLS_MIN_VERSION: ${{ inputs.tls-min-version }}
         INPUT_FAIL_IF_NOT_VISIBLE: ${{ inputs.fail-if-not-visible }}
         INPUT_TIMEOUT: ${{ inputs.timeout }}
       run: |

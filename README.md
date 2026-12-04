@@ -61,6 +61,9 @@ secrets are unavailable, such as a pull request from a fork:
           mode: rest
           gerrit-change-number: "12345"
           gerrit-url: https://gerrit.linuxfoundation.org/infra
+          # This server stops at TLS 1.2; omit the line for one that
+          # negotiates TLS 1.3.
+          tls-min-version: "1.2"
 ```
 
 <!-- markdownlint-enable MD046 -->
@@ -79,6 +82,7 @@ secrets are unavailable, such as a pull request from a fork:
 | key                  | ssh      |         | SSH private key of the account                                                                             |
 | known_hosts          | ssh      |         | `known_hosts` entry for the host; for a non-default port, as `ssh-keyscan -p` writes it: `[host]:port ...` |
 | gerrit-url           | rest     |         | Base URL: https, no trailing slash, with any path prefix (`/infra`, `/gerrit`)                             |
+| tls-min-version      | False    | `1.3`   | Lowest TLS version accepted in `rest` mode: `1.3` or `1.2`                                                 |
 | fail-if-not-visible  | False    | `false` | Fail the step when the change is not visible                                                               |
 | timeout              | False    | `30`    | Seconds allowed for each attempt, 1 to 300                                                                 |
 
@@ -149,6 +153,13 @@ unreadable. On a `404` the action also asks the server for
 a version string. An error, a failed transfer, or a 200 that is not a
 version (a proxy or a login page can answer one for any path) fails the
 step and names the base URL as the suspect.
+
+The request requires TLS 1.3. A server that stops at TLS 1.2 fails the
+handshake, and the step fails with a message naming `tls-min-version`;
+set that input to `1.2` for such a server. The action accepts nothing
+lower. The runner's `curl` must support TLS 1.3 for the default:
+GitHub-hosted Ubuntu runners do, and the `curl` that ships with macOS
+does not.
 
 ### Security notes
 

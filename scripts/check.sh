@@ -84,6 +84,12 @@ case "$fail_if_not_visible" in
   *) fail "Input 'fail-if-not-visible' must be 'true' or 'false'." ;;
 esac
 
+tls_min="${INPUT_TLS_MIN_VERSION:-1.3}"
+case "$tls_min" in
+  1.2 | 1.3) ;;
+  *) fail "Input 'tls-min-version' must be '1.2' or '1.3'." ;;
+esac
+
 if [[ ! $retry_delay =~ ^[0-9]{1,3}$ ]]; then
   fail "RETRY_DELAY must be a whole number of seconds."
 fi
@@ -204,10 +210,12 @@ query_ssh() {
 #
 # curl can print a status and still fail: the headers arrive, then the
 # transfer times out. So a nonzero exit is a transport failure whatever
-# status it printed, and is reported as 000.
+# status it printed, and is reported as 000. The last exit status stays
+# in curl_rc, so a caller can tell a failed TLS handshake from the rest.
 http_code=''
+curl_rc=0
 fetch() {
-  local attempt=1 curl_rc
+  local attempt=1
   while :; do
     curl_rc=0
     # -q must come first: it stops curl reading the runner's .curlrc,
@@ -215,7 +223,7 @@ fetch() {
     # this anonymous, certificate-verified request into something else.
     http_code="$(curl -q --silent --show-error \
       --max-time "$timeout_s" --max-redirs 0 \
-      --proto '=https' --tlsv1.2 \
+      --proto '=https' "--tlsv$tls_min" \
       --header 'Accept: application/json' \
       --output "$work/response" --write-out '%{http_code}' \
       --url "$1" 2> "$work/stderr")" || curl_rc=$?
@@ -245,7 +253,18 @@ query_rest() {
   case "$http_code" in
     200) return 0 ;;
     404) ;;
-    000) fail "Could not reach Gerrit after $MAX_ATTEMPTS attempts." ;;
+    000)
+      # curl exits 35 when the TLS handshake fails, which is how a
+      # server limited to TLS 1.2 answers a TLS 1.3 floor, and 4 when
+      # it was built without the TLS version asked for.
+      if [ "$tls_min" = 1.3 ]; then
+        case "$curl_rc" in
+          35) fail "The TLS handshake with Gerrit failed; a server limited to TLS 1.2 needs tls-min-version '1.2'." ;;
+          4) fail "This curl cannot require TLS 1.3; tls-min-version '1.2' lowers the floor." ;;
+        esac
+      fi
+      fail "Could not reach Gerrit after $MAX_ATTEMPTS attempts."
+      ;;
     401 | 403)
       fail "Gerrit refused anonymous access (HTTP $http_code); use mode 'ssh'."
       ;;
