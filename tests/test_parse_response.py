@@ -50,13 +50,32 @@ class ParseSsh(unittest.TestCase):
             "zero count with a row": f"{row()}\n{STATS_0}",
             "negative count": '{"type":"stats","rowCount":-1}',
             "boolean count": '{"type":"stats","rowCount":true}',
+            "oversized count": '{"type":"stats","rowCount":' + "1" * 5000 + "}",
             "other change": f"{row(6)}\n{STATS_1}",
+            "boolean change number": ('{"number":true,"status":"MERGED"}\n' + STATS_1),
+            "floating change number": ('{"number":5.0,"status":"MERGED"}\n' + STATS_1),
             "gerrit error": '{"type":"error","message":"boom"}\n' + STATS_0,
             "bad status": f"{row(5, 'new')}\n{STATS_1}",
             "stats not last": f"{STATS_1}\n{row()}",
         }
         for name, text in cases.items():
             with self.subTest(case=name), self.assertRaises(pr.ParseError):
+                _ = pr.parse_ssh(text, 5)
+
+    def test_boolean_change_number_does_not_match_one(self) -> None:
+        text = '{"number":true,"status":"MERGED"}\n' + STATS_1
+        with self.assertRaises(pr.ParseError):
+            _ = pr.parse_ssh(text, 1)
+
+    def test_json_limits_are_reported_as_parse_errors(self) -> None:
+        nested = "[" * 100_000
+        oversized_integer = "1" * 5000
+        cases = (
+            nested + "\n" + STATS_0,
+            '{"number":' + oversized_integer + ',"status":"NEW"}\n' + STATS_1,
+        )
+        for text in cases:
+            with self.subTest(length=len(text)), self.assertRaises(pr.ParseError):
                 _ = pr.parse_ssh(text, 5)
 
 
@@ -81,9 +100,26 @@ class ParseRest(unittest.TestCase):
             "no number": '{"status":"NEW"}',
             "no status": '{"_number":5}',
             "bad status": '{"_number":5,"status":"n3w"}',
+            "boolean change number": '{"_number":true,"status":"NEW"}',
+            "floating change number": '{"_number":5.0,"status":"NEW"}',
         }
         for name, text in cases.items():
             with self.subTest(case=name), self.assertRaises(pr.ParseError):
+                _ = pr.parse_rest(text, 5)
+
+    def test_boolean_change_number_does_not_match_one(self) -> None:
+        with self.assertRaises(pr.ParseError):
+            _ = pr.parse_rest('{"_number":true,"status":"NEW"}', 1)
+
+    def test_json_limits_are_reported_as_parse_errors(self) -> None:
+        nested = "[" * 100_000
+        oversized_integer = "1" * 5000
+        cases = (
+            ")]}'\n" + nested,
+            '{"_number":' + oversized_integer + ',"status":"NEW"}',
+        )
+        for text in cases:
+            with self.subTest(length=len(text)), self.assertRaises(pr.ParseError):
                 _ = pr.parse_rest(text, 5)
 
 
@@ -105,6 +141,7 @@ class ParseVersion(unittest.TestCase):
             "leading punctuation": '")]}"',
             "too long": '"' + "1" * 65 + '"',
             "whitespace": '"3.7 2"',
+            "oversized integer": "1" * 5000,
         }
         for name, text in cases.items():
             with self.subTest(case=name), self.assertRaises(pr.ParseError):
@@ -168,6 +205,11 @@ class Cli(unittest.TestCase):
 
     def test_version_rejected_with_a_fixed_message(self) -> None:
         code, out, err = self.run_version("<html>")
+        self.assertEqual((code, out), (2, ""))
+        self.assertEqual(err, "error: the version response is not JSON\n")
+
+    def test_oversized_integer_exits_two_with_a_fixed_message(self) -> None:
+        code, out, err = self.run_version("1" * 5000)
         self.assertEqual((code, out), (2, ""))
         self.assertEqual(err, "error: the version response is not JSON\n")
 

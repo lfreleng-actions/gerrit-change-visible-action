@@ -77,12 +77,16 @@ def parse_ssh(text: str, change_number: int) -> Verdict:
     Gerrit prints one JSON object per matching change, then a final
     ``stats`` object carrying ``rowCount``.
     """
-    lines = [line for line in text.splitlines() if line.strip()]
+    lines = [
+        line.removesuffix("\r")
+        for line in text.split("\n")
+        if line.removesuffix("\r").strip()
+    ]
     if not lines:
         raise ParseError("the response is empty")
     try:
         decoded = [_loads(line) for line in lines]
-    except json.JSONDecodeError as exc:
+    except (ValueError, RecursionError) as exc:
         raise ParseError("the response is not JSON lines") from exc
 
     records = [_record(item) for item in decoded]
@@ -103,7 +107,8 @@ def parse_ssh(text: str, change_number: int) -> Verdict:
         return Verdict(visible=False)
 
     for row in rows:
-        if row is not None and row.get("number") == change_number:
+        number = row.get("number") if row is not None else None
+        if row is not None and type(number) is int and number == change_number:
             return Verdict(visible=True, status=_status(row.get("status")))
     raise ParseError("the response does not describe the requested change")
 
@@ -115,9 +120,10 @@ def parse_rest(text: str, change_number: int) -> Verdict:
     """
     try:
         record = _record(_loads(text.removeprefix(_XSSI_PREFIX)))
-    except json.JSONDecodeError as exc:
+    except (ValueError, RecursionError) as exc:
         raise ParseError("the response is not JSON") from exc
-    if record is None or record.get("_number") != change_number:
+    number = record.get("_number") if record is not None else None
+    if record is None or type(number) is not int or number != change_number:
         raise ParseError("the response does not describe the requested change")
     return Verdict(visible=True, status=_status(record.get("status")))
 
@@ -131,7 +137,7 @@ def parse_version(text: str) -> str:
     """
     try:
         value = _loads(text.removeprefix(_XSSI_PREFIX))
-    except json.JSONDecodeError as exc:
+    except (ValueError, RecursionError) as exc:
         raise ParseError("the version response is not JSON") from exc
     if not isinstance(value, str) or not _VERSION.fullmatch(value):
         raise ParseError("the version response is not a version string")
