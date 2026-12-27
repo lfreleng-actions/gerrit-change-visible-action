@@ -179,6 +179,15 @@ does not.
   marker, and prefixes each line. A hostile server cannot inject a
   workflow command.
 
+### Fuzzing
+
+`scripts/fuzz_parse_rest.py` fuzzes REST change and server-version
+responses; `scripts/fuzz_parse_ssh.py` fuzzes Gerrit query output.
+Each harness uses an embedded seed corpus and can also replay input
+files. Install Atheris separately, then run either harness with Python:
+`python3 scripts/fuzz_parse_rest.py` or
+`python3 scripts/fuzz_parse_ssh.py`.
+
 ### Network access
 
 Under `step-security/harden-runner` in block mode, allow the Gerrit
